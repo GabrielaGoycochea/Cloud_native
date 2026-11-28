@@ -12,8 +12,6 @@ import org.springframework.security.web.SecurityFilterChain;
 
 import java.util.Collections;
 
-// Configuración de seguridad S5, exige token de Microsoft para acceder a los endpoints de la API
-
 @Configuration
 public class SecurityConfig {
 
@@ -24,7 +22,7 @@ public class SecurityConfig {
             .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
             .authorizeHttpRequests(auth -> auth
                 .requestMatchers("/error").permitAll()
-                .requestMatchers("/api/**").hasRole("Admin")
+                .requestMatchers("/api/**").hasRole("ADMIN")
                 .anyRequest().authenticated())
             .oauth2ResourceServer(oauth2 -> oauth2
                 .jwt(jwt -> jwt.jwtAuthenticationConverter(jwtAuthenticationConverter())));
@@ -35,7 +33,7 @@ public class SecurityConfig {
     public JwtAuthenticationConverter jwtAuthenticationConverter() {
         JwtAuthenticationConverter converter = new JwtAuthenticationConverter();
         converter.setJwtGrantedAuthoritiesConverter(jwt -> {
-            String rol = jwt.getClaimAsString("extension_Rol");
+            String rol = jwt.getClaimAsString("extension_roles");
             if (rol == null || rol.isBlank()) {
                 return Collections.<GrantedAuthority>emptyList();
             }

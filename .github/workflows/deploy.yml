@@ -52,17 +52,21 @@ jobs:
           aws-region: us-east-1
           aws-session-token: ${{ secrets.AWS_SESSION_TOKEN_ANDRES }}
 
-      # Paso 5.5: Agregar la llave SSH
+      # Paso 5.5: Agregar la llave SSH sin corromper saltos de línea
       - name: Add SSH Key
         run: |
           mkdir -p ~/.ssh
-          echo "${{ secrets.EC2_SSH_KEY_ANDRES }}" > ~/.ssh/id_rsa
+          chmod 700 ~/.ssh
+          printf '%s\n' "${{ secrets.EC2_SSH_KEY_ANDRES }}" | tr -d '\r' > ~/.ssh/id_rsa
           chmod 600 ~/.ssh/id_rsa
+          ssh-keygen -y -f ~/.ssh/id_rsa > /dev/null
 
       # Paso 6: Conectarse a EC2, levantar Postgres y desplegar el microservicio
       - name: SSH commands to deploy
         run: |
-          ssh -i ~/.ssh/id_rsa -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null ${{ secrets.USER_SERVER_ANDRES }}@${{ secrets.EC2_HOST_ANDRES }} << 'EOF'
+          HOST=$(echo "${{ secrets.EC2_HOST_ANDRES }}" | tr -d ' \r\n')
+          USER=$(echo "${{ secrets.USER_SERVER_ANDRES }}" | tr -d ' \r\n')
+          ssh -i ~/.ssh/id_rsa -o IdentitiesOnly=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null "${USER}@${HOST}" << 'EOF'
             # Autenticar en DockerHub desde EC2
             echo ${{ secrets.DOCKERHUB_TOKEN_ANDRES }} | sudo docker login -u ${{ secrets.DOCKERHUB_USERNAME_ANDRES }} --password-stdin
 

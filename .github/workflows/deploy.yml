@@ -52,57 +52,41 @@ jobs:
           aws-region: us-east-1
           aws-session-token: ${{ secrets.AWS_SESSION_TOKEN_ANDRES }}
 
-      # Paso 5.5: Agregar la llave SSH sin corromper saltos de línea
-      - name: Add SSH Key
-        run: |
-          mkdir -p ~/.ssh
-          chmod 700 ~/.ssh
-          printf '%s\n' "${{ secrets.EC2_SSH_KEY_ANDRES }}" | tr -d '\r' > ~/.ssh/id_rsa
-          chmod 600 ~/.ssh/id_rsa
-          ssh-keygen -y -f ~/.ssh/id_rsa > /dev/null
+      # Paso 5.5: Agregar y mostrar huella de la llave SSH
+   - name: Add SSH Key
+     run: |
+       mkdir -p ~/.ssh
+       chmod 700 ~/.ssh
+       printf '%s\n' "${{ secrets.EC2_SSH_KEY_ANDRES }}" | tr -d '\r' > ~/.ssh/id_rsa
+       chmod 600 ~/.ssh/id_rsa
+       echo "=== LLAVE PUBLICA EN GITHUB ==="
+       ssh-keygen -y -f ~/.ssh/id_rsa
 
-      # Paso 6: Conectarse a EC2, levantar Postgres y desplegar el microservicio
-      - name: SSH commands to deploy
-        run: |
-          HOST=$(echo "${{ secrets.EC2_HOST_ANDRES }}" | tr -d ' \r\n')
-          USER=$(echo "${{ secrets.USER_SERVER_ANDRES }}" | tr -d ' \r\n')
-          ssh -i ~/.ssh/id_rsa -o IdentitiesOnly=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null "${USER}@${HOST}" << 'EOF'
-            # Autenticar en DockerHub desde EC2
-            echo ${{ secrets.DOCKERHUB_TOKEN_ANDRES }} | sudo docker login -u ${{ secrets.DOCKERHUB_USERNAME_ANDRES }} --password-stdin
-
-            # Crear la red si no existe
-            sudo docker network create eventos-net || true
-
-            # Levantar Postgres si no existe (conserva los datos en un volumen)
-            sudo docker start postgres-db || sudo docker run -d --name postgres-db --network eventos-net \
-              -v pgdata:/var/lib/postgresql/data \
-              -e POSTGRES_DB=eventos_db \
-              -e POSTGRES_USER=postgres \
-              -e POSTGRES_PASSWORD=secretpostgres \
-              postgres:15
-
-            # Esperar a que Postgres acepte conexiones
-            sleep 15
-
-            # Descargar la última versión de la imagen
-            sudo docker pull ${{ secrets.DOCKERHUB_USERNAME_ANDRES }}/eventos-service:latest
-
-            # Se dan permisos sobre la carpeta EFS para que el microservicio pueda escribir en ella
-            sudo chmod -R 777 /home/ec2-user/efs
-
-            # Parar y eliminar el microservicio anterior
-            sudo docker stop eventos-service || true && sudo docker rm eventos-service || true
-
-            # Iniciar el microservicio conectado a la red
-            sudo docker run -d --name eventos-service --network eventos-net -p 8080:8080 \
-              -v /home/ec2-user/efs:/app/efs \
-              -e AWS_ACCESS_KEY_ID='${{ secrets.AWS_ACCESS_KEY_ID_ANDRES }}' \
-              -e AWS_SECRET_ACCESS_KEY='${{ secrets.AWS_SECRET_ACCESS_KEY_ANDRES }}' \
-              -e AWS_SESSION_TOKEN='${{ secrets.AWS_SESSION_TOKEN_ANDRES }}' \
-              ${{ secrets.DOCKERHUB_USERNAME_ANDRES }}/eventos-service:latest
-
-            # Verificar que quedó corriendo
-            sleep 20
-            sudo docker ps
-            sudo docker logs eventos-service --tail 20
-          EOF
+   # Paso 6: Conectarse a EC2 en modo verbose para ver por qué rechaza
+   - name: SSH commands to deploy
+     run: |
+       HOST=$(echo "${{ secrets.EC2_HOST_ANDRES }}" | tr -d ' \r\n')
+       USER=$(echo "${{ secrets.USER_SERVER_ANDRES }}" | tr -d ' \r\n')
+       ssh -v -i ~/.ssh/id_rsa -o IdentitiesOnly=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null "${USER}@${HOST}" << 'EOF'
+         echo ${{ secrets.DOCKERHUB_TOKEN_ANDRES }} | sudo docker login -u ${{ secrets.DOCKERHUB_USERNAME_ANDRES }} --password-stdin
+         sudo docker network create eventos-net || true
+         sudo docker start postgres-db || sudo docker run -d --name postgres-db --network eventos-net \
+           -v pgdata:/var/lib/postgresql/data \
+           -e POSTGRES_DB=eventos_db \
+           -e POSTGRES_USER=postgres \
+           -e POSTGRES_PASSWORD=secretpostgres \
+           postgres:15
+         sleep 15
+         sudo docker pull ${{ secrets.DOCKERHUB_USERNAME_ANDRES }}/eventos-service:latest
+         sudo chmod -R 777 /home/ec2-user/efs
+         sudo docker stop eventos-service || true && sudo docker rm eventos-service || true
+         sudo docker run -d --name eventos-service --network eventos-net -p 8080:8080 \
+           -v /home/ec2-user/efs:/app/efs \
+           -e AWS_ACCESS_KEY_ID='${{ secrets.AWS_ACCESS_KEY_ID_ANDRES }}' \
+           -e AWS_SECRET_ACCESS_KEY='${{ secrets.AWS_SECRET_ACCESS_KEY_ANDRES }}' \
+           -e AWS_SESSION_TOKEN='${{ secrets.AWS_SESSION_TOKEN_ANDRES }}' \
+           ${{ secrets.DOCKERHUB_USERNAME_ANDRES }}/eventos-service:latest
+         sleep 20
+         sudo docker ps
+         sudo docker logs eventos-service --tail 20
+       EOF

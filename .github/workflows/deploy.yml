@@ -52,17 +52,16 @@ jobs:
           aws-region: us-east-1
           aws-session-token: ${{ secrets.AWS_SESSION_TOKEN_ANDRES }}
 
-      # Paso 5.5: Agregar la llave SSH
+      # Paso 5.5: Cargar la llave SSH con la acción oficial
       - name: Add SSH Key
-        run: |
-          mkdir -p ~/.ssh
-          echo "${{ secrets.EC2_SSH_KEY_ANDRES }}" > ~/.ssh/id_rsa
-          chmod 600 ~/.ssh/id_rsa
+        uses: webfactory/ssh-agent@v0.9.0
+        with:
+          ssh-private-key: ${{ secrets.EC2_SSH_KEY_ANDRES }}
 
       # Paso 6: Conectarse a EC2, levantar Postgres y desplegar el microservicio
       - name: SSH commands to deploy
         run: |
-          ssh -i ~/.ssh/id_rsa -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null ${{ secrets.USER_SERVER_ANDRES }}@${{ secrets.EC2_HOST_ANDRES }} << 'EOF'
+          ssh -o StrictHostKeyChecking=no ec2-user@35.173.24.8 << 'EOF'
             # Autenticar en DockerHub desde EC2
             echo ${{ secrets.DOCKERHUB_TOKEN_ANDRES }} | sudo docker login -u ${{ secrets.DOCKERHUB_USERNAME_ANDRES }} --password-stdin
 
@@ -84,6 +83,7 @@ jobs:
             sudo docker pull ${{ secrets.DOCKERHUB_USERNAME_ANDRES }}/eventos-service:latest
 
             # Se dan permisos sobre la carpeta EFS para que el microservicio pueda escribir en ella
+            sudo mkdir -p /home/ec2-user/efs
             sudo chmod -R 777 /home/ec2-user/efs
 
             # Parar y eliminar el microservicio anterior

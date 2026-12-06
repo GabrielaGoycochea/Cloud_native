@@ -65,8 +65,15 @@ jobs:
               -e POSTGRES_PASSWORD=secretpostgres \
               postgres:15
 
+            # Levantar RabbitMQ si no existe
+            docker start rabbitmq || docker run -d --name rabbitmq --network eventos-net \
+              -p 15672:15672 \
+              -e RABBITMQ_DEFAULT_USER=admin \
+              -e RABBITMQ_DEFAULT_PASS=secretrabbit \
+              rabbitmq:3-management  
+
             # Esperar a que Postgres acepte conexiones
-            sleep 15
+            sleep 30
 
             # Descargar la última versión de la imagen
             docker pull ${{ secrets.DOCKERHUB_USERNAME }}/eventos-service:latest

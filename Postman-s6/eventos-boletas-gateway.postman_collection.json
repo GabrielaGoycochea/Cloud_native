@@ -1,0 +1,369 @@
+{
+  "info": {
+    "name": "Eventos - Boletas y Resumenes (Gateway)",
+    "description": "Flujo de la semana 7 por el API Gateway: la compra envia la boleta a RabbitMQ, el endpoint consume la cola y guarda en la tabla nueva. Incluye los resumenes en S3.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      {
+        "key": "token",
+        "value": "{{token}}",
+        "type": "string"
+      }
+    ]
+  },
+  "variable": [
+    {
+      "key": "base_url",
+      "value": "https://cni36xky72.execute-api.us-east-1.amazonaws.com/Dev",
+      "type": "string"
+    },
+    {
+      "key": "token",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "eventoId",
+      "value": "1",
+      "type": "string"
+    },
+    {
+      "key": "resumenId",
+      "value": "1",
+      "type": "string"
+    }
+  ],
+  "item": [
+    {
+      "name": "Compras (RabbitMQ Producer)",
+      "item": [
+        {
+          "name": "1. Crear evento (solo si la base no tiene eventos)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/eventos",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "eventos"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"nombre\": \"Concierto Rock\",\n  \"fecha\": \"2026-12-15\",\n  \"precio\": 25000\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Crea un evento. Omitir si ya existen eventos."
+          }
+        },
+        {
+          "name": "2. Listar eventos (guarda eventoId)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/api/eventos",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "eventos"
+              ]
+            },
+            "description": "Lista los eventos y guarda el id del primero en la variable eventoId."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "try {",
+                  "  var eventos = pm.response.json();",
+                  "  if (Array.isArray(eventos) && eventos.length > 0) { pm.collectionVariables.set('eventoId', eventos[0].id); }",
+                  "} catch (e) {}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "3. Comprar entradas (primera compra: envia la boleta a la cola)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/compras",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "compras"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"eventoId\": {{eventoId}},\n  \"cantidad\": 3\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Registra la compra, devuelve el resumen con numeroResumen y publica la boleta en 'boletas.queue'."
+          }
+        },
+        {
+          "name": "4. Comprar entradas (segunda compra)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/compras",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "compras"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"eventoId\": {{eventoId}},\n  \"cantidad\": 3\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Segunda compra: la cola queda con 2 mensajes listos para consumir."
+          }
+        }
+      ]
+    },
+    {
+      "name": "Boletas (RabbitMQ Consumer)",
+      "item": [
+        {
+          "name": "5. Consumir boletas desde RabbitMQ y guardar en BD",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/api/boletas/consumir",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "boletas",
+                "consumir"
+              ]
+            },
+            "description": "Lee todos los mensajes pendientes en la cola 'boletas.queue' de RabbitMQ y los guarda en la tabla ResumenCompra."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "try {",
+                  "  var json = pm.response.json();",
+                  "  if (Array.isArray(json) && json.length > 0 && json[0].numeroResumen) {",
+                  "    pm.collectionVariables.set('resumenId', json[0].numeroResumen);",
+                  "  }",
+                  "} catch (e) {}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "6. Listar boletas/resumenes guardados en BD",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/api/boletas",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "boletas"
+              ]
+            },
+            "description": "Lista todos los registros almacenados en ResumenCompraRepository."
+          }
+        }
+      ]
+    },
+    {
+      "name": "Resumenes (Archivo y S3)",
+      "item": [
+        {
+          "name": "7. Generar archivo fisico del resumen (Descarga TXT)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/api/resumenes/{{resumenId}}/archivo",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "resumenes",
+                "{{resumenId}}",
+                "archivo"
+              ]
+            },
+            "description": "Genera y descarga el archivo resumen-{id}.txt a partir de la Compra en BD."
+          }
+        },
+        {
+          "name": "8. Subir resumen a S3",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/api/resumenes/{{resumenId}}/s3",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "resumenes",
+                "{{resumenId}}",
+                "s3"
+              ]
+            },
+            "description": "Sube el resumen generado al bucket S3 configurado en aws.s3.bucket bajo la ruta {id}/resumen-{id}.txt."
+          }
+        },
+        {
+          "name": "9. Descargar resumen desde S3",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/api/resumenes/{{resumenId}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "resumenes",
+                "{{resumenId}}"
+              ]
+            },
+            "description": "Descarga el archivo resumen-{id}.txt desde S3."
+          }
+        },
+        {
+          "name": "10. Modificar resumen en S3",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "text/plain"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "RESUMEN DE COMPRA Nro. {{resumenId}}\nEvento: Concierto Actualizado\nFecha del evento: 2026-12-20\nEntradas: 2\nPrecio unitario: 25000\nPrecio total: 50000\nEstado: MODIFICADO EN PRUEBA LOCAL"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/resumenes/{{resumenId}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "resumenes",
+                "{{resumenId}}"
+              ]
+            },
+            "description": "Sobrescribe el contenido del archivo de resumen en S3."
+          }
+        },
+        {
+          "name": "11. Borrar resumen en S3",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/api/resumenes/{{resumenId}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "resumenes",
+                "{{resumenId}}"
+              ]
+            },
+            "description": "Elimina el archivo resumen-{id}.txt del bucket S3."
+          }
+        }
+      ]
+    },
+    {
+      "name": "Seguridad (opcional)",
+      "item": [
+        {
+          "name": "12. SIN token (debe responder 401)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/api/boletas",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "boletas"
+              ]
+            },
+            "description": "Sin Bearer Token el gateway rechaza la solicitud con 401.",
+            "auth": {
+              "type": "noauth"
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -1,4 +1,9 @@
-.vscode/
 target/
-*.class
+**/target/
+.mvn/
+**/.mvn/
+*.jar
+*.war
 .idea/
+.vscode/
+.env

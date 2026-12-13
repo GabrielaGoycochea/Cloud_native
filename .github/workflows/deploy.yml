@@ -1,4 +1,4 @@
-name: Build and Push Docker Image
+name: Build and Deploy Productor y Consumidor
 
 on:
   push:
@@ -12,53 +12,60 @@ jobs:
 
       # Paso 1: Checkout del repositorio
       - name: Checkout repository
-        uses: actions/checkout@v3
+        uses: actions/checkout@v4
 
       # Paso 2: Autenticar en DockerHub
       - name: Log in to DockerHub
-        uses: docker/login-action@v2
+        uses: docker/login-action@v3
         with:
           username: ${{ secrets.DOCKERHUB_USERNAME_ANDRES }}
           password: ${{ secrets.DOCKERHUB_TOKEN_ANDRES }}
 
-      # Paso 2.5: Configurar Java 17 con caché de Maven (evita error 429)
+      # Paso 2.5: Configurar Java 17 con caché de Maven
       - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:
           java-version: '17'
           distribution: 'temurin'
           cache: maven
+          cache-dependency-path: |
+            sumativa3_s8/Cloud_native-productor/pom.xml
+            sumativa3_s8/Cloud_native-consumidor/pom.xml
 
-      # Paso 2.6: Compilar el proyecto con Maven
+      # Paso 2.6: Compilar Productor y Consumidor con Maven
       - name: Build with Maven
-        run: mvn -B clean package -DskipTests
-
-      # Paso 3: Construir la imagen de Docker
-      - name: Build Docker Image
         run: |
-          docker build -t ${{ secrets.DOCKERHUB_USERNAME_ANDRES }}/eventos-service:latest .
+          mvn -f sumativa3_s8/Cloud_native-productor/pom.xml -B clean package -DskipTests
+          mvn -f sumativa3_s8/Cloud_native-consumidor/pom.xml -B clean package -DskipTests
 
-      # Paso 4: Hacer push de la imagen a DockerHub
-      - name: Push Docker Image
+      # Paso 3: Construir las imágenes Docker de ambos microservicios
+      - name: Build Docker Images
         run: |
-          docker push ${{ secrets.DOCKERHUB_USERNAME_ANDRES }}/eventos-service:latest
+          docker build -t ${{ secrets.DOCKERHUB_USERNAME_ANDRES }}/sumativa3-productor:latest ./sumativa3_s8/Cloud_native-productor
+          docker build -t ${{ secrets.DOCKERHUB_USERNAME_ANDRES }}/sumativa3-consumidor:latest ./sumativa3_s8/Cloud_native-consumidor
+
+      # Paso 4: Subir ambas imágenes a DockerHub
+      - name: Push Docker Images
+        run: |
+          docker push ${{ secrets.DOCKERHUB_USERNAME_ANDRES }}/sumativa3-productor:latest
+          docker push ${{ secrets.DOCKERHUB_USERNAME_ANDRES }}/sumativa3-consumidor:latest
 
       # Paso 5: Configurar credenciales de AWS
       - name: Set up AWS credentials
-        uses: aws-actions/configure-aws-credentials@v2
+        uses: aws-actions/configure-aws-credentials@v4
         with:
           aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID_ANDRES }}
           aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY_ANDRES }}
           aws-region: us-east-1
           aws-session-token: ${{ secrets.AWS_SESSION_TOKEN_ANDRES }}
 
-      # Paso 5.5: Cargar la llave SSH con la acción oficial
+      # Paso 5.5: Cargar la llave SSH
       - name: Add SSH Key
         uses: webfactory/ssh-agent@v0.9.0
         with:
           ssh-private-key: ${{ secrets.EC2_SSH_KEY_ANDRES }}
 
-      # Paso 6: Conectarse a EC2, levantar Postgres, RabbitMQ y desplegar el microservicio
+      # Paso 6: Conectarse a EC2 y desplegar Productor (8081) y Consumidor (8082)
       - name: SSH commands to deploy
         run: |
           ssh -o StrictHostKeyChecking=no ec2-user@35.173.24.8 << 'EOF'
@@ -68,44 +75,52 @@ jobs:
             # Crear la red si no existe
             sudo docker network create eventos-net || true
 
-            # Levantar Postgres si no existe (conserva los datos en un volumen)
+            # Eliminar contenedor monolítico antiguo (puerto 8080) si aún existe
+            sudo docker stop eventos-service || true && sudo docker rm eventos-service || true
+
+            # Asegurar Postgres y RabbitMQ levantados (conservando datos y colas)
             sudo docker start postgres-db || sudo docker run -d --name postgres-db --network eventos-net \
-              -v pgdata:/var/lib/postgresql/data \
+              -p 5432:5432 \
+              -v postgres_data:/var/lib/postgresql/data \
               -e POSTGRES_DB=eventos_db \
               -e POSTGRES_USER=postgres \
               -e POSTGRES_PASSWORD=secretpostgres \
               postgres:15
 
-            # Levantar RabbitMQ si no existe dentro de eventos-net
             sudo docker start rabbitmq || sudo docker run -d --name rabbitmq --network eventos-net \
               -p 5672:5672 -p 15672:15672 \
-              -e RABBITMQ_DEFAULT_USER=guest \
-              -e RABBITMQ_DEFAULT_PASS=guest \
+              -e RABBITMQ_DEFAULT_USER=admin \
+              -e RABBITMQ_DEFAULT_PASS=secretrabbit \
               rabbitmq:3-management
 
-            # Esperar a que Postgres y RabbitMQ acepten conexiones
-            sleep 15
+            # Asegurar permisos sobre el punto de montaje EFS
+            sudo mkdir -p /mnt/efs
+            sudo chmod -R 777 /mnt/efs
 
-            # Descargar la última versión de la imagen
-            sudo docker pull ${{ secrets.DOCKERHUB_USERNAME_ANDRES }}/eventos-service:latest
+            # Descargar las últimas imágenes desde DockerHub
+            sudo docker pull ${{ secrets.DOCKERHUB_USERNAME_ANDRES }}/sumativa3-productor:latest
+            sudo docker pull ${{ secrets.DOCKERHUB_USERNAME_ANDRES }}/sumativa3-consumidor:latest
 
-            # Se dan permisos sobre la carpeta EFS para que el microservicio pueda escribir en ella
-            sudo mkdir -p /home/ec2-user/efs
-            sudo chmod -R 777 /home/ec2-user/efs
-
-            # Parar y eliminar el microservicio anterior
-            sudo docker stop eventos-service || true && sudo docker rm eventos-service || true
-
-            # Iniciar el microservicio conectado a la red
-            sudo docker run -d --name eventos-service --network eventos-net -p 8080:8080 \
-              -v /home/ec2-user/efs:/app/efs \
+            # Desplegar Productor en puerto 8081
+            sudo docker stop cloud-native-productor || true && sudo docker rm cloud-native-productor || true
+            sudo docker run -d --name cloud-native-productor --network eventos-net -p 8081:8081 \
+              -v /mnt/efs:/app/efs \
               -e AWS_ACCESS_KEY_ID='${{ secrets.AWS_ACCESS_KEY_ID_ANDRES }}' \
               -e AWS_SECRET_ACCESS_KEY='${{ secrets.AWS_SECRET_ACCESS_KEY_ANDRES }}' \
               -e AWS_SESSION_TOKEN='${{ secrets.AWS_SESSION_TOKEN_ANDRES }}' \
-              ${{ secrets.DOCKERHUB_USERNAME_ANDRES }}/eventos-service:latest
+              ${{ secrets.DOCKERHUB_USERNAME_ANDRES }}/sumativa3-productor:latest
 
-            # Verificar que quedó corriendo
+            # Desplegar Consumidor en puerto 8082
+            sudo docker stop cloud-native-consumidor || true && sudo docker rm cloud-native-consumidor || true
+            sudo docker run -d --name cloud-native-consumidor --network eventos-net -p 8082:8082 \
+              -e AWS_ACCESS_KEY_ID='${{ secrets.AWS_ACCESS_KEY_ID_ANDRES }}' \
+              -e AWS_SECRET_ACCESS_KEY='${{ secrets.AWS_SECRET_ACCESS_KEY_ANDRES }}' \
+              -e AWS_SESSION_TOKEN='${{ secrets.AWS_SESSION_TOKEN_ANDRES }}' \
+              ${{ secrets.DOCKERHUB_USERNAME_ANDRES }}/sumativa3-consumidor:latest
+
+            # Verificar contenedores activos
             sleep 20
             sudo docker ps
-            sudo docker logs eventos-service --tail 20
+            sudo docker logs cloud-native-productor --tail 15
+            sudo docker logs cloud-native-consumidor --tail 15
           EOF

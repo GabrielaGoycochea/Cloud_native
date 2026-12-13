@@ -46,7 +46,7 @@ public class TicketConsumidorController {
                         ? (String) mensajeCrudo
                         : objectMapper.writeValueAsString(mensajeCrudo);
             } catch (Exception ex) {
-                josn = mensajeCrudo.toString();
+                json = mensajeCrudo.toString();
             }
 
             try {

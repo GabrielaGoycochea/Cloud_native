@@ -34,7 +34,7 @@ public class TicketConsumidorController {
     }
 
     @PostMapping("/consumir")
-    public ResponseEntity<List<TicketProcesado>> consumirTickets() {
+    public ResponseEntity<Map<String, Object>> consumirTickets() {
         List<TicketProcesado> guardados = new ArrayList<>();
         List<String> fallidos = new ArrayList<>();
         Object mensajeCrudo;
@@ -46,14 +46,13 @@ public class TicketConsumidorController {
                         ? (String) mensajeCrudo
                         : objectMapper.writeValueAsString(mensajeCrudo);
             } catch (Exception ex) {
-                json = mensajeCrudo.toString();
+                josn = mensajeCrudo.toString();
             }
 
             try {
                 JsonNode root = objectMapper.readTree(json);
                 TicketProcesado entidad = new TicketProcesado();
 
-                // Caso 1: Mensaje de compra/boleta ({"numeroResumen":5,"evento":"...","cantidad":1,"precioUnitario":...,"precioTotal":...})
                 if (root.has("numeroResumen") && !root.has("codigoTicket")) {
                     int numResumen = root.path("numeroResumen").asInt(0);
                     String evento = root.path("evento").asText("EVENTO");
@@ -73,7 +72,6 @@ public class TicketConsumidorController {
                     entidad.setS3Key("boletas/resumen-" + numResumen + ".pdf");
                     entidad.setFechaProcesamiento(LocalDateTime.now());
                 } else {
-                    // Caso 2: Mensaje estándar de TicketMensaje
                     TicketMensaje dto = objectMapper.readValue(json, TicketMensaje.class);
 
                     if (dto.codigoTicket() == null || dto.codigoTicket().isBlank()) {

@@ -21,15 +21,17 @@ jobs:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
 
-      # Paso 3: Construir la imagen de Docker
-      - name: Build Docker Image
+      # Paso 3: Construir las imagenes de Docker (dos microservicios independientes)
+      - name: Build Docker Images
         run: |
-          docker build -t ${{ secrets.DOCKERHUB_USERNAME }}/eventos-service:latest .
+          docker build -t ${{ secrets.DOCKERHUB_USERNAME }}/eventos-service:latest ./eventos-service
+          docker build -t ${{ secrets.DOCKERHUB_USERNAME }}/ticket-consumer:latest ./ticket-consumer
 
-      # Paso 4: Hacer push de la imagen a DockerHub
-      - name: Push Docker Image
+      # Paso 4: Hacer push de las imagenes a DockerHub
+      - name: Push Docker Images
         run: |
           docker push ${{ secrets.DOCKERHUB_USERNAME }}/eventos-service:latest
+          docker push ${{ secrets.DOCKERHUB_USERNAME }}/ticket-consumer:latest
 
       # Paso 5: Configurar credenciales de AWS
       - name: Set up AWS credentials
@@ -77,6 +79,7 @@ jobs:
 
             # Descargar la última versión de la imagen
             docker pull ${{ secrets.DOCKERHUB_USERNAME }}/eventos-service:latest
+            docker pull ${{ secrets.DOCKERHUB_USERNAME }}/ticket-consumer:latest
 
             # Se dan permisos sobre la carpeta EFS para que el microservicio pueda escribir en ella
             sudo chmod -R 777 /home/ec2-user/efs
@@ -92,8 +95,14 @@ jobs:
               -e AWS_SESSION_TOKEN='${{ secrets.AWS_SESSION_TOKEN }}' \
               ${{ secrets.DOCKERHUB_USERNAME }}/eventos-service:latest
 
-            # Verificar que quedó corriendo
+            # Iniciar el microservicio CONSUMIDOR (contenedor aparte, puerto 8081, mismo PostgreSQL y RabbitMQ)
+            docker stop ticket-consumer || true && docker rm ticket-consumer || true
+            docker run -d --name ticket-consumer --network eventos-net -p 8081:8081 \
+              ${{ secrets.DOCKERHUB_USERNAME }}/ticket-consumer:latest
+
+            # Verificar que ambos quedaron corriendo
             sleep 20
             docker ps
             docker logs eventos-service --tail 20
+            docker logs ticket-consumer --tail 20
           EOF

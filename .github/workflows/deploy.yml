@@ -21,17 +21,19 @@ jobs:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
 
-      # Paso 3: Construir las imagenes de Docker (dos microservicios independientes)
+      # Paso 3: Construir las imagenes de Docker (tres microservicios independientes)
       - name: Build Docker Images
         run: |
           docker build -t ${{ secrets.DOCKERHUB_USERNAME }}/eventos-service:latest ./eventos-service
           docker build -t ${{ secrets.DOCKERHUB_USERNAME }}/ticket-consumer:latest ./ticket-consumer
+          docker build -t ${{ secrets.DOCKERHUB_USERNAME }}/bff-service:latest ./bff-service
 
       # Paso 4: Hacer push de las imagenes a DockerHub
       - name: Push Docker Images
         run: |
           docker push ${{ secrets.DOCKERHUB_USERNAME }}/eventos-service:latest
           docker push ${{ secrets.DOCKERHUB_USERNAME }}/ticket-consumer:latest
+          docker push ${{ secrets.DOCKERHUB_USERNAME }}/bff-service:latest
 
       # Paso 5: Configurar credenciales de AWS
       - name: Set up AWS credentials
@@ -69,7 +71,7 @@ jobs:
 
             # Levantar RabbitMQ si no existe
             docker start rabbitmq || docker run -d --name rabbitmq --network eventos-net \
-              -p 15672:15672 \
+              -p 15672:15672 -p 5672:5672 \
               -e RABBITMQ_DEFAULT_USER=admin \
               -e RABBITMQ_DEFAULT_PASS=secretrabbit \
               rabbitmq:3-management  
@@ -80,6 +82,7 @@ jobs:
             # Descargar la última versión de la imagen
             docker pull ${{ secrets.DOCKERHUB_USERNAME }}/eventos-service:latest
             docker pull ${{ secrets.DOCKERHUB_USERNAME }}/ticket-consumer:latest
+            docker pull ${{ secrets.DOCKERHUB_USERNAME }}/bff-service:latest
 
             # Se dan permisos sobre la carpeta EFS para que el microservicio pueda escribir en ella
             sudo chmod -R 777 /home/ec2-user/efs
@@ -100,9 +103,15 @@ jobs:
             docker run -d --name ticket-consumer --network eventos-net -p 8081:8081 \
               ${{ secrets.DOCKERHUB_USERNAME }}/ticket-consumer:latest
 
-            # Verificar que ambos quedaron corriendo
+            # Iniciar el BFF (puerto 8082): orquesta las llamadas al productor y al consumidor
+            docker stop bff-service || true && docker rm bff-service || true
+            docker run -d --name bff-service --network eventos-net -p 8082:8082 \
+              ${{ secrets.DOCKERHUB_USERNAME }}/bff-service:latest
+
+            # Verificar que los tres microservicios quedaron corriendo
             sleep 20
             docker ps
             docker logs eventos-service --tail 20
             docker logs ticket-consumer --tail 20
+            docker logs bff-service --tail 20
           EOF

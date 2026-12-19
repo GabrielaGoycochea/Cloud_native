@@ -20,7 +20,7 @@ jobs:
         uses: docker/login-action@v3
         with:
           username: ${{ secrets.DOCKERHUB_USERNAME_ANDRES }}
-          password: ${{ secrets.DOCKERHUB_TOKEN }}
+          password: ${{ secrets.DOCKERHUB_TOKEN_ANDRES }}
 
       # Paso 3: Construir las imágenes Docker de los tres microservicios
       - name: Build Docker Images
@@ -57,7 +57,7 @@ jobs:
         run: |
           ssh -i ~/.ssh/id_rsa -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null ${{ secrets.USER_SERVER }}@${{ secrets.EC2_HOST }} << 'EOF'
             # Autenticar en DockerHub desde EC2
-            echo ${{ secrets.DOCKERHUB_TOKEN }} | sudo docker login -u ${{ secrets.DOCKERHUB_USERNAME_ANDRES }} --password-stdin
+            echo ${{ secrets.DOCKERHUB_TOKEN_ANDRES }} | sudo docker login -u ${{ secrets.DOCKERHUB_USERNAME_ANDRES }} --password-stdin
 
             # Crear la red si no existe
             sudo docker network create eventos-net || true

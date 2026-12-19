@@ -6,6 +6,7 @@ import cl.eventos.consumidor.model.ResumenCompra;
 import cl.eventos.consumidor.repository.ResumenCompraRepository;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.nio.charset.StandardCharsets;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
@@ -33,7 +34,10 @@ public class BoletaController {
         List<ResumenCompra> guardados = new ArrayList<>();
         Object mensaje;
         while ((mensaje = rabbitTemplate.receiveAndConvert(RabbitConfig.QUEUE)) != null) {
-            BoletaMensaje b = objectMapper.readValue(mensaje.toString(), BoletaMensaje.class);
+            String json = (mensaje instanceof byte[] bytes)
+                    ? new String(bytes, StandardCharsets.UTF_8)
+                    : mensaje.toString();
+            BoletaMensaje b = objectMapper.readValue(json, BoletaMensaje.class);
             ResumenCompra r = new ResumenCompra();
             r.setNumeroResumen(b.numeroResumen());
             r.setEvento(b.evento());

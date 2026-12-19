@@ -2,13 +2,14 @@ name: Build and Deploy Productor, Consumidor y BFF S9
 
 on:
   push:
-    branches: 
-      - main 
+    branches:
+      - main
+      - andres
 
 jobs:
   build:
     runs-on: ubuntu-latest
-    steps: 
+    steps:
 
       # Paso 1: Checkout del repositorio
       - name: Checkout repository

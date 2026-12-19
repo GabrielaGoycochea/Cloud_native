@@ -63,11 +63,10 @@ public class TicketController {
         return ResponseEntity.ok(ticketService.modificarTicket(id, ticket));
     }
 
-    // 6. Eliminar tickets específicos (EFS + S3 + MySQL)
+    // 6. Eliminar tickets específicos (EFS + S3 + base de datos)
     @DeleteMapping("/{id}")
-    public ResponseEntity<String> eliminarTicket(@PathVariable Long id) {
-        ticketService.eliminarTicket(id);
-        return ResponseEntity.ok("Ticket eliminado correctamente de EFS, S3 y Base de Datos.");
+    public ResponseEntity<java.util.Map<String, Object>> eliminarTicket(@PathVariable Long id) {
+        return ResponseEntity.ok(ticketService.eliminarTicket(id));
     }
 
     // 7. Reportar estadísticas de ventas y reservas por evento

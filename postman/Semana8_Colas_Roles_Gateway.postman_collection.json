@@ -1,6 +1,6 @@
 {
   "info": {
-    "_postman_id": "4353d88b-272b-45a6-9907-ca9f7ad91de2",
+    "_postman_id": "db7b9260-122d-4beb-b866-5af50be22bd4",
     "name": "Semana 8 - Colas, roles y API Gateway (Grupo 13)",
     "description": "Pruebas de la Semana 8 a traves del API Gateway.\n\n1) Poner base_url = Invoke URL del stage Dev (sin barra final).\n2) Pegar token_admin (rol ADMIN) y token_descarga (rol DESCARGA).\n3) Ejecutar las carpetas en orden (Collection Runner). Antes de cada corrida completa, cambiar ticketCod1 y ticketCod2 por codigos nuevos (la base rechaza codigos repetidos).",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
@@ -999,7 +999,7 @@
           ]
         },
         {
-          "name": "5.4 Modificar detalles del ticket",
+          "name": "5.4 Modificar ticket (EFS -> S3 -> BD)",
           "request": {
             "method": "PUT",
             "header": [
@@ -1019,7 +1019,7 @@
                 "{{ticketId1}}"
               ]
             },
-            "description": "Rol ADMIN.",
+            "description": "Rol ADMIN. Regenera el PDF en EFS, sube el nuevo objeto a S3 y recien al final actualiza la base de datos.",
             "body": {
               "mode": "raw",
               "raw": "{\n  \"estado\": \"PAGADO\",\n  \"precio\": 30000\n}",
@@ -1037,7 +1037,142 @@
                 "type": "text/javascript",
                 "exec": [
                   "pm.test('Status 200', function () { pm.response.to.have.status(200); });",
-                  "pm.test('Estado PAGADO', function () { pm.expect(pm.response.json().estado).to.eql('PAGADO'); });"
+                  "const t = pm.response.json();",
+                  "pm.test('Estado PAGADO', function () { pm.expect(t.estado).to.eql('PAGADO'); });",
+                  "pm.test('Precio actualizado', function () { pm.expect(Number(t.precio)).to.eql(30000); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "5.4b Modificar con estado invalido (400)",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/tickets/{{ticketId1}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "tickets",
+                "{{ticketId1}}"
+              ]
+            },
+            "description": "Rol ADMIN. Validacion de entrada: no toca EFS, S3 ni BD.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"estado\": \"XYZ\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 400', function () { pm.response.to.have.status(400); });",
+                  "pm.test('Indica estado invalido', function () { pm.expect(pm.response.text()).to.include('Estado invalido'); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "5.4c Modificar sin datos (400)",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/tickets/{{ticketId1}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "tickets",
+                "{{ticketId1}}"
+              ]
+            },
+            "description": "Rol ADMIN. Debe enviar estado o precio.",
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 400', function () { pm.response.to.have.status(400); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "5.4d Modificar ticket inexistente (404)",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/tickets/999999",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "tickets",
+                "999999"
+              ]
+            },
+            "description": "Rol ADMIN.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"estado\": \"PAGADO\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 404', function () { pm.response.to.have.status(404); });"
                 ]
               }
             }
@@ -1075,7 +1210,7 @@
           ]
         },
         {
-          "name": "5.6 Eliminar ticket 2",
+          "name": "5.6 Eliminar ticket 2 (S3 verificado, EFS y BD)",
           "request": {
             "method": "DELETE",
             "header": [],
@@ -1090,7 +1225,7 @@
                 "{{ticketId2}}"
               ]
             },
-            "description": "Rol ADMIN. Elimina de EFS, S3 y base de datos."
+            "description": "Rol ADMIN. Elimina de S3, verifica con HEAD que el objeto ya no existe, borra de EFS y de la base de datos. Despues revisar tambien la consola de S3."
           },
           "event": [
             {
@@ -1098,7 +1233,40 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test('Status 200', function () { pm.response.to.have.status(200); });"
+                  "pm.test('Status 200', function () { pm.response.to.have.status(200); });",
+                  "const r = pm.response.json();",
+                  "pm.test('S3 eliminado y verificado', function () { pm.expect(r.s3Eliminado).to.eql(true); pm.expect(r.s3VerificadoSinObjeto).to.eql(true); });",
+                  "pm.test('BD eliminada', function () { pm.expect(r.bdEliminado).to.eql(true); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "5.7 Eliminar de nuevo el ticket 2 (404)",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/api/tickets/{{ticketId2}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "tickets",
+                "{{ticketId2}}"
+              ]
+            },
+            "description": "Rol ADMIN. Comprueba que el ticket ya no existe en la base de datos."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 404', function () { pm.response.to.have.status(404); });"
                 ]
               }
             }
